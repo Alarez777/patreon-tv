@@ -4,6 +4,10 @@ All notable changes to PatreonTV are documented here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Fixed
+
+- Long post bodies can now be read on tvOS: the text is split into focusable reading blocks, so swiping down moves through the whole post instead of stopping at the bottom of the screen.
+
 ## [2.5.0] - 2026-11-25
 
 ### Added
