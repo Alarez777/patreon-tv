@@ -1,17 +1,17 @@
 //
-//  CommentTextBlocks.swift
+//  ReadingTextBlocks.swift
 //  PatreonTV
 //
-//  Splits a long comment body into reading-sized chunks so each chunk can be
-//  its own tvOS focus target. Blocks stay large (~20 lines) and keep their
-//  internal line breaks, so paragraphs read naturally. Long lines prefer a
-//  nearby sentence/clause boundary, and list/heading markers start a new block
-//  when they land near the limit.
+//  Splits a long rich-text body (comment or post) into reading-sized chunks so
+//  each chunk can be its own tvOS focus target. Blocks stay large (~20 lines)
+//  and keep their internal line breaks, so paragraphs read naturally. Long
+//  lines prefer a nearby sentence/clause boundary, and list/heading markers
+//  start a new block when they land near the limit.
 //
 
 import Foundation
 
-enum CommentTextBlocks {
+enum ReadingTextBlocks {
 
     static func split(
         _ text: AttributedString,

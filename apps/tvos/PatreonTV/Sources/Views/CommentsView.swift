@@ -243,7 +243,7 @@ private struct CommentRow: View {
     private var readingBlocks: [AttributedString] {
         guard item.comment.attributes.deletedAt == nil,
               let body = item.comment.attributes.body, !body.isEmpty else { return [] }
-        return CommentTextBlocks.split(HTMLRenderer.attributedString(from: body))
+        return ReadingTextBlocks.split(HTMLRenderer.attributedString(from: body))
     }
 
     private var metadata: some View {
