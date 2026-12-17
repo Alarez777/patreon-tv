@@ -140,4 +140,70 @@ final class PlaybackProgressStoreTests: XCTestCase {
         XCTAssertEqual(secondStore.progress(for: "ep1")?.isFinished, true)
         XCTAssertEqual(secondStore.progress(for: "ep2")?.isFinished, true)
     }
+
+    func test_bulk_markWatched_keeps_all_episodes_beyond_cap() {
+        let ids = (0..<250).map { "ep\($0)" }
+        store.markWatched(postIDs: ids)
+
+        for id in ids {
+            XCTAssertEqual(store.progress(for: id)?.isFinished, true, "\(id) was evicted")
+        }
+        XCTAssertEqual(store.mostRecent(in: ids)?.postID, "ep249")
+    }
+
+    func test_prune_never_evicts_finished_records() {
+        let oldFinished = PlaybackProgress(
+            postID: "watched-old",
+            positionSeconds: 100,
+            durationSeconds: 100,
+            lastUpdated: Date().addingTimeInterval(-100 * 24 * 60 * 60)
+        )
+        store.record(oldFinished)
+
+        let base = Date()
+        for index in 0..<205 {
+            store.record(PlaybackProgress(
+                postID: "u\(index)",
+                positionSeconds: 10,
+                durationSeconds: 100,
+                lastUpdated: base.addingTimeInterval(Double(index))
+            ))
+        }
+
+        XCTAssertEqual(store.progress(for: "watched-old")?.isFinished, true)
+        // The cap still applies to unfinished resume positions.
+        XCTAssertNil(store.progress(for: "u0"))
+        XCTAssertNotNil(store.progress(for: "u5"))
+    }
+
+    func test_prune_keeps_watched_episodes_when_new_progress_fills_store() {
+        let episodes = (0..<70).map { "ep\($0)" }
+        store.markWatched(postIDs: episodes)
+
+        let base = Date().addingTimeInterval(1)
+        for index in 0..<130 {
+            store.record(PlaybackProgress(
+                postID: "other\(index)",
+                positionSeconds: 10,
+                durationSeconds: 100,
+                lastUpdated: base.addingTimeInterval(Double(index))
+            ))
+        }
+        // Watching a new post used to evict the earliest-marked episodes.
+        store.record(PlaybackProgress(
+            postID: "new-watch",
+            positionSeconds: 10,
+            durationSeconds: 100,
+            lastUpdated: base.addingTimeInterval(200)
+        ))
+        for id in episodes {
+            XCTAssertEqual(store.progress(for: id)?.isFinished, true, "\(id) was evicted")
+        }
+
+        // Re-marking the first episodes must not push out the next ones.
+        store.markWatched(postIDs: ["ep0", "ep1", "ep2"])
+        for id in episodes {
+            XCTAssertEqual(store.progress(for: id)?.isFinished, true, "\(id) was evicted")
+        }
+    }
 }

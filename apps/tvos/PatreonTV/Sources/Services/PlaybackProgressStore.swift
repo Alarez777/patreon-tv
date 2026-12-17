@@ -6,7 +6,9 @@
 //  Backed by UserDefaults for MVP — a Core Data / SwiftData store can come
 //  later if the list grows large.
 //
-//  A record is kept for 90 days after its last update, then evicted.
+//  Finished/watched records are permanent user state: they are never evicted
+//  by age or count, only by an explicit unwatched/clear action. Unfinished
+//  resume positions expire after 90 days and are capped separately.
 //
 
 import Foundation
@@ -44,7 +46,7 @@ final class PlaybackProgressStore {
     static let shared = PlaybackProgressStore()
 
     private let key = "playback_progress_v1"
-    private let maxEntries = 200
+    private let maxUnfinishedEntries = 200
     private let retention: TimeInterval = 60 * 60 * 24 * 90  // 90 days
     private let defaults: UserDefaults
 
@@ -171,12 +173,17 @@ final class PlaybackProgressStore {
 
     private func prune() {
         let cutoff = Date().addingTimeInterval(-retention)
-        records = records.filter { $0.value.lastUpdated > cutoff }
 
-        if records.count > maxEntries {
-            let sorted = records.values.sorted { $0.lastUpdated > $1.lastUpdated }
-            let keep = Set(sorted.prefix(maxEntries).map(\.postID))
-            records = records.filter { keep.contains($0.key) }
+        // Finished records are explicit watch state (played to the end or
+        // marked watched). Never evict them automatically: dropping one makes
+        // the episode silently read as unwatched again.
+        records = records.filter { $0.value.isFinished || $0.value.lastUpdated > cutoff }
+
+        let unfinished = records.values.filter { !$0.isFinished }
+        if unfinished.count > maxUnfinishedEntries {
+            let sorted = unfinished.sorted { $0.lastUpdated > $1.lastUpdated }
+            let keep = Set(sorted.prefix(maxUnfinishedEntries).map(\.postID))
+            records = records.filter { $0.value.isFinished || keep.contains($0.key) }
         }
     }
 }
