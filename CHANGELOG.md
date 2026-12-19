@@ -6,7 +6,7 @@ All notable changes to PatreonTV are documented here. The format follows [Keep a
 
 ### Fixed
 
-- Long post bodies can now be read on tvOS: the text is split into focusable reading blocks, so swiping down moves through the whole post instead of stopping at the bottom of the screen.
+- Long post bodies can now be read on tvOS: once a body needs more than four lines (counting wrapped lines too), the text is split into focusable reading blocks, so swiping down moves through the whole post instead of stopping at the bottom of the screen.
 - Watched episodes no longer disappear from long collections or after watching new posts. Only unfinished resume progress is expired and capped now; finished/watched records stay until explicitly marked unwatched or viewing history is cleared.
 
 ## [2.5.0] - 2026-11-25

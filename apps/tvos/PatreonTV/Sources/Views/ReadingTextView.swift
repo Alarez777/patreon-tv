@@ -17,6 +17,9 @@ struct ReadingTextView: View {
     /// Pre-split in `init` so re-evaluating the body (for example when focus
     /// moves between blocks) never repeats the split.
     private let blocks: [AttributedString]
+    /// True once the body needs more than four rendered lines: even a single
+    /// split block must then be focusable so the ScrollView can bring it in.
+    private let usesBlocks: Bool
     private let font: Font
     private let color: Color
     private let spacing: CGFloat
@@ -34,12 +37,18 @@ struct ReadingTextView: View {
         color: Color = PatreonColors.primaryText.opacity(0.9),
         maxLines: Int = 14,
         maxCharacters: Int = 1000,
+        charactersPerLine: Int = 80,
         spacing: CGFloat = 10
     ) {
-        self.blocks = ReadingTextBlocks.split(
+        let blocks = ReadingTextBlocks.split(
             text,
             maxLines: maxLines,
             maxCharacters: maxCharacters
+        )
+        self.blocks = blocks
+        self.usesBlocks = blocks.count > 1 || ReadingTextBlocks.requiresBlockReader(
+            text,
+            charactersPerLine: charactersPerLine
         )
         self.font = font
         self.color = color
@@ -48,19 +57,17 @@ struct ReadingTextView: View {
 
     var body: some View {
         Group {
-            // A single block fits the screen, so it stays a plain Text and
-            // short posts don't gain an unnecessary focus stop.
-            if blocks.count <= 1 {
-                if let block = blocks.first {
-                    styledText(block)
-                }
-            } else {
+            // Up to four lines remain a plain inline Text (no extra focus
+            // stop). Anything longer, even one block, becomes focusable rows.
+            if usesBlocks, !blocks.isEmpty {
                 VStack(alignment: .leading, spacing: spacing) {
                     ForEach(blocks.indices, id: \.self) { index in
                         blockRow(blocks[index], index: index)
                     }
                 }
                 .focusSection()
+            } else if let block = blocks.first {
+                styledText(block)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
