@@ -120,6 +120,35 @@ final class ReadingTextBlocksTests: XCTestCase {
         )
     }
 
+    func test_visual_line_count_counts_newlines_and_wrapped_lines() {
+        let text = AttributedString("short\n" + String(repeating: "a", count: 25))
+        XCTAssertEqual(ReadingTextBlocks.visualLineCount(in: text, charactersPerLine: 10), 4)
+        XCTAssertEqual(
+            ReadingTextBlocks.visualLineCount(in: AttributedString("one\n\ntwo"), charactersPerLine: 10),
+            3
+        )
+        XCTAssertEqual(
+            ReadingTextBlocks.visualLineCount(in: AttributedString(), charactersPerLine: 10),
+            0
+        )
+    }
+
+    func test_block_reader_activates_after_four_lines() {
+        let fourLines = AttributedString((1...4).map { "line \($0)" }.joined(separator: "\n"))
+        let fiveLines = AttributedString((1...5).map { "line \($0)" }.joined(separator: "\n"))
+
+        XCTAssertFalse(ReadingTextBlocks.requiresBlockReader(fourLines))
+        XCTAssertTrue(ReadingTextBlocks.requiresBlockReader(fiveLines))
+    }
+
+    func test_block_reader_activates_when_one_line_wraps_past_four_rows() {
+        let fourRows = AttributedString(String(repeating: "word ", count: 60))   // 300 chars → 4 rows at 80/line
+        let fiveRows = AttributedString(String(repeating: "word ", count: 80))   // 400 chars → 5 rows
+
+        XCTAssertFalse(ReadingTextBlocks.requiresBlockReader(fourRows))
+        XCTAssertTrue(ReadingTextBlocks.requiresBlockReader(fiveRows))
+    }
+
     func test_attributes_are_preserved() throws {
         var text = AttributedString("Alpha beta gamma delta epsilon zeta eta theta")
         let url = try XCTUnwrap(URL(string: "https://example.com"))

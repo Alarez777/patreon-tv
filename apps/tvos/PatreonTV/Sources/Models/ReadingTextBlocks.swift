@@ -79,6 +79,35 @@ enum ReadingTextBlocks {
         return blocks
     }
 
+    // MARK: - Line counting
+
+    /// True when a body needs the focusable block reader instead of a single
+    /// inline Text: anything occupying more than `maxInlineLines` rendered
+    /// rows. Long logical lines wrap at roughly `charactersPerLine` for the
+    /// body font at the page's text width.
+    static func requiresBlockReader(
+        _ text: AttributedString,
+        maxInlineLines: Int = 4,
+        charactersPerLine: Int = 80
+    ) -> Bool {
+        guard maxInlineLines > 0 else { return false }
+        return visualLineCount(in: text, charactersPerLine: charactersPerLine) > maxInlineLines
+    }
+
+    /// Estimated number of rendered rows: every logical line counts once and
+    /// wraps into extra rows past `charactersPerLine`.
+    static func visualLineCount(
+        in text: AttributedString,
+        charactersPerLine: Int = 80
+    ) -> Int {
+        guard charactersPerLine > 0 else { return 0 }
+        let characters = text.characters
+        return logicalLines(in: text).reduce(0) { count, line in
+            let length = characters.distance(from: line.lowerBound, to: line.upperBound)
+            return count + max(1, (length + charactersPerLine - 1) / charactersPerLine)
+        }
+    }
+
     // MARK: - Lines
 
     private static func logicalLines(in text: AttributedString) -> [Range<AttributedString.Index>] {

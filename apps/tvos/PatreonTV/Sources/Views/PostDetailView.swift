@@ -461,7 +461,9 @@ struct PostDetailView: View {
             ReadingTextView(
                 text: AttributedString(teaser),
                 font: .title3,
-                color: PatreonColors.secondaryText
+                color: PatreonColors.secondaryText,
+                // Title3 wraps sooner than body text.
+                charactersPerLine: 60
             )
             .padding(.horizontal, 44)
             .frame(maxWidth: 1400, alignment: .leading)
