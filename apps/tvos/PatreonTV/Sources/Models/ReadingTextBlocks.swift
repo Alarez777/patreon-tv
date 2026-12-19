@@ -1,17 +1,17 @@
 //
-//  CommentTextBlocks.swift
+//  ReadingTextBlocks.swift
 //  PatreonTV
 //
-//  Splits a long comment body into reading-sized chunks so each chunk can be
-//  its own tvOS focus target. Blocks stay large (~20 lines) and keep their
-//  internal line breaks, so paragraphs read naturally. Long lines prefer a
-//  nearby sentence/clause boundary, and list/heading markers start a new block
-//  when they land near the limit.
+//  Splits a long rich-text body (comment or post) into reading-sized chunks so
+//  each chunk can be its own tvOS focus target. Blocks stay large (~20 lines)
+//  and keep their internal line breaks, so paragraphs read naturally. Long
+//  lines prefer a nearby sentence/clause boundary, and list/heading markers
+//  start a new block when they land near the limit.
 //
 
 import Foundation
 
-enum CommentTextBlocks {
+enum ReadingTextBlocks {
 
     static func split(
         _ text: AttributedString,
@@ -77,6 +77,35 @@ enum CommentTextBlocks {
 
         flushBlock()
         return blocks
+    }
+
+    // MARK: - Line counting
+
+    /// True when a body needs the focusable block reader instead of a single
+    /// inline Text: anything occupying more than `maxInlineLines` rendered
+    /// rows. Long logical lines wrap at roughly `charactersPerLine` for the
+    /// body font at the page's text width.
+    static func requiresBlockReader(
+        _ text: AttributedString,
+        maxInlineLines: Int = 4,
+        charactersPerLine: Int = 80
+    ) -> Bool {
+        guard maxInlineLines > 0 else { return false }
+        return visualLineCount(in: text, charactersPerLine: charactersPerLine) > maxInlineLines
+    }
+
+    /// Estimated number of rendered rows: every logical line counts once and
+    /// wraps into extra rows past `charactersPerLine`.
+    static func visualLineCount(
+        in text: AttributedString,
+        charactersPerLine: Int = 80
+    ) -> Int {
+        guard charactersPerLine > 0 else { return 0 }
+        let characters = text.characters
+        return logicalLines(in: text).reduce(0) { count, line in
+            let length = characters.distance(from: line.lowerBound, to: line.upperBound)
+            return count + max(1, (length + charactersPerLine - 1) / charactersPerLine)
+        }
     }
 
     // MARK: - Lines

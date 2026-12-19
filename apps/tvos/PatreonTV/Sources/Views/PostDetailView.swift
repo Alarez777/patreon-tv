@@ -455,20 +455,28 @@ struct PostDetailView: View {
 
     @ViewBuilder
     private func descriptionSection(post: Post) -> some View {
+        // ReadingTextView insets its rows by 16 for the focus highlight, so
+        // 44 + 16 keeps the text at the page's 60pt margin.
         if let teaser = post.attributes.teaser, !teaser.isEmpty {
-            Text(teaser)
-                .font(.title3)
-                .foregroundStyle(PatreonColors.secondaryText)
-                .padding(.horizontal, 60)
-                .frame(maxWidth: 1400, alignment: .leading)
+            ReadingTextView(
+                text: AttributedString(teaser),
+                font: .title3,
+                color: PatreonColors.secondaryText,
+                // Title3 wraps sooner than body text.
+                charactersPerLine: 60
+            )
+            .padding(.horizontal, 44)
+            .frame(maxWidth: 1400, alignment: .leading)
         }
 
         if let content = PostBody.attributed(post.attributes) {
-            Text(content)
-                .font(.body)
-                .foregroundStyle(PatreonColors.primaryText.opacity(0.9))
-                .padding(.horizontal, 60)
-                .frame(maxWidth: 1400, alignment: .leading)
+            ReadingTextView(
+                text: content,
+                font: .body,
+                color: PatreonColors.primaryText.opacity(0.9)
+            )
+            .padding(.horizontal, 44)
+            .frame(maxWidth: 1400, alignment: .leading)
         }
         // No filler when both teaser and content are empty — many video posts
         // have no description text, and "Video from <creator>" added nothing.
