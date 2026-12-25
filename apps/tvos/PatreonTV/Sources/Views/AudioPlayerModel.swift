@@ -40,7 +40,6 @@ final class AudioPlayerModel {
     private var endObserver: NSObjectProtocol?
     private var commandTargets: [(MPRemoteCommand, Any)] = []
     private var artwork: MPMediaItemArtwork?
-    private var preferredAudioChannels = AudioSessionConfigurator.defaultChannels
     private var channelProbeTask: Task<Void, Never>?
     private var routeChangeObserver: NSObjectProtocol?
 
@@ -58,10 +57,7 @@ final class AudioPlayerModel {
     func start(url: URL, resumeAt: Double?) {
         guard player == nil else { return }
 
-        AudioSessionConfigurator.activate(
-            mode: .default,
-            preferredChannels: preferredAudioChannels
-        )
+        AudioSessionConfigurator.activate(mode: .default)
 
         if routeChangeObserver == nil {
             routeChangeObserver = NotificationCenter.default.addObserver(
@@ -70,7 +66,7 @@ final class AudioPlayerModel {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.reapplyPreferredAudioChannels()
+                    self?.enforceStereoAudioOutput()
                 }
             }
         }
@@ -78,6 +74,9 @@ final class AudioPlayerModel {
         // Same rule as video: the URL is self-signed, no cookies attached.
         let asset = AVURLAsset(url: url)
         let item = AVPlayerItem(asset: asset)
+        // Never spatialize stereo audio into a synthetic multichannel layout.
+        item.allowedAudioSpatializationFormats = []
+        AudioSessionConfigurator.updateSpatialization(enabled: false)
         let player = AVPlayer(playerItem: item)
         self.player = player
 
@@ -171,19 +170,16 @@ final class AudioPlayerModel {
 
     private func startAudioChannelProbe(for asset: AVAsset) {
         channelProbeTask?.cancel()
-        channelProbeTask = Task { [weak self] in
+        channelProbeTask = Task {
             let channels = await AudioSessionConfigurator.channelCount(for: asset)
-            guard !Task.isCancelled, let self else { return }
-            guard channels != self.preferredAudioChannels else { return }
-            self.preferredAudioChannels = channels
-            guard self.player != nil else { return }
-            AudioSessionConfigurator.updatePreferredChannels(channels)
+            guard !Task.isCancelled else { return }
+            AudioSessionConfigurator.updateSourceChannels(channels)
         }
     }
 
-    private func reapplyPreferredAudioChannels() {
+    private func enforceStereoAudioOutput() {
         guard player != nil else { return }
-        AudioSessionConfigurator.updatePreferredChannels(preferredAudioChannels)
+        AudioSessionConfigurator.enforceStereoOutput()
     }
 
     // MARK: - Observation
@@ -196,6 +192,7 @@ final class AudioPlayerModel {
                 case .readyToPlay:
                     let seconds = item.duration.seconds
                     if seconds.isFinite, seconds > 0 { self.duration = seconds }
+                    AudioSessionConfigurator.enforceStereoOutput()
                     self.updateNowPlaying()
                 case .failed:
                     self.log.error("Audio failed for post \(self.postID): \(String(describing: item.error))")
@@ -214,6 +211,9 @@ final class AudioPlayerModel {
             guard let self else { return }
             Task { @MainActor in
                 self.isPlaying = player.timeControlStatus != .paused
+                if player.timeControlStatus == .playing {
+                    AudioSessionConfigurator.enforceStereoOutput()
+                }
             }
         }
 

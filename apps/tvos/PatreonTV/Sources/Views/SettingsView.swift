@@ -20,6 +20,7 @@ struct SettingsView: View {
     @FocusState private var languageFocused: Bool
     @FocusState private var autoplayRowFocused: Bool
     @FocusState private var cacheRowFocused: Bool
+    @AppStorage("debug.audio.summary") private var audioDebugSummary = "Audio: —"
 
     private let settingsControlWidth: CGFloat = 1100
 
@@ -221,10 +222,26 @@ struct SettingsView: View {
     }
 
     private var versionFooter: some View {
-        Text("PatreonTV \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-            .font(.footnote)
-            .foregroundStyle(PatreonColors.tertiaryText)
-            .padding(.top, 8)
+        VStack(spacing: 4) {
+            Text("PatreonTV \(appVersion) · \(buildLabel)")
+                .font(.footnote)
+                .foregroundStyle(PatreonColors.tertiaryText)
+            Text(audioDebugSummary)
+                .font(.caption2)
+                .foregroundStyle(PatreonColors.tertiaryText)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.top, 8)
+    }
+
+    private var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
+    private var buildLabel: String {
+        let fix = Bundle.main.object(forInfoDictionaryKey: "PatreonBuildFix") as? String ?? "build"
+        let id = Bundle.main.object(forInfoDictionaryKey: "PatreonBuildID") as? String ?? ""
+        return id.isEmpty ? fix : "\(fix)-\(id)"
     }
 
     private var languageSection: some View {

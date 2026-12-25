@@ -22,6 +22,10 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     MARKETING_VERSION: "2.6.0"
     CURRENT_PROJECT_VERSION: "21"
+    # Visible build label for fix builds (Settings footer + Info.plist):
+    # "fix-audio-1" for this build, bump PATREON_BUILD_ID for the next one.
+    PATREON_BUILD_FIX: "fix-audio"
+    PATREON_BUILD_ID: "1"
 
 targets:
   PatreonTV:
@@ -40,6 +44,8 @@ targets:
         CFBundleDisplayName: PatreonTV
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        PatreonBuildFix: $(PATREON_BUILD_FIX)
+        PatreonBuildID: $(PATREON_BUILD_ID)
         CFBundleLocalizations:
           - en
           - es

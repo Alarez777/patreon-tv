@@ -107,8 +107,13 @@ struct PlayerView: UIViewControllerRepresentable {
         private var timeObserver: Any?
         private var upNextObserver: Any?
         private var statusObserver: NSKeyValueObservation?
+        private var timeControlObserver: NSKeyValueObservation?
         private var endObserver: NSObjectProtocol?
         private weak var player: AVPlayer?
+        /// Called when the item becomes ready or playback actually starts.
+        /// AVKit can touch the audio session on the native path, so the host
+        /// re-enforces stereo output at those points.
+        var onTransportActive: (() -> Void)?
         /// True while the video floats in PiP with no screen owning it. Progress
         /// keeps being recorded; only the UI-facing callbacks stop.
         private(set) var isDetached = false
@@ -134,6 +139,7 @@ struct PlayerView: UIViewControllerRepresentable {
                     switch item.status {
                     case .readyToPlay:
                         self.log.info("Player ready for post \(self.postID)")
+                        self.onTransportActive?()
                     case .failed:
                         self.log.error(
                             "Player failed for post \(self.postID): \(String(describing: item.error))"
@@ -149,6 +155,13 @@ struct PlayerView: UIViewControllerRepresentable {
                     default:
                         break
                     }
+                }
+            }
+
+            timeControlObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+                guard player.timeControlStatus == .playing else { return }
+                Task { @MainActor in
+                    self?.onTransportActive?()
                 }
             }
 
@@ -212,6 +225,8 @@ struct PlayerView: UIViewControllerRepresentable {
         func detach() {
             statusObserver?.invalidate()
             statusObserver = nil
+            timeControlObserver?.invalidate()
+            timeControlObserver = nil
             if let obs = endObserver {
                 NotificationCenter.default.removeObserver(obs)
                 endObserver = nil
@@ -289,9 +304,6 @@ final class PlayerHostViewController: UIViewController, AVPlayerViewControllerDe
     private(set) var isPictureInPictureActive = false
     /// Strong reference: `AVAssetResourceLoader` holds its delegate weakly.
     private var assetResourceLoader: PatreonAssetResourceLoader?
-    /// Output channel count to request from the system (2.0 unless the source
-    /// turns out to be multichannel).
-    private var preferredAudioChannels = AudioSessionConfigurator.defaultChannels
     private var channelProbeTask: Task<Void, Never>?
     private var routeChangeObserver: NSObjectProtocol?
     private let log = Logger(subsystem: "com.patreontv.PatreonTV", category: "Player")
@@ -315,7 +327,7 @@ final class PlayerHostViewController: UIViewController, AVPlayerViewControllerDe
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.reapplyPreferredAudioChannels()
+                self?.enforceStereoAudioOutput()
             }
         }
 
@@ -388,36 +400,28 @@ final class PlayerHostViewController: UIViewController, AVPlayerViewControllerDe
     /// PiP needs an active playback audio session. Without one AVKit does not
     /// offer the Picture in Picture control at all.
     private func activateAudioSession() {
-        AudioSessionConfigurator.activate(
-            mode: .moviePlayback,
-            preferredChannels: preferredAudioChannels
-        )
+        AudioSessionConfigurator.activate(mode: .moviePlayback)
 
         if !AVPictureInPictureController.isPictureInPictureSupported() {
             log.info("Picture in Picture is not supported on this device")
         }
     }
 
-    /// Re-applies our stereo/multichannel preference after the route changes
-    /// (receiver input switch, HDMI handshake, AirPlay, etc).
-    private func reapplyPreferredAudioChannels() {
+    /// Re-applies stereo output after AVKit/route changes (item ready,
+    /// playback start, receiver input switch, HDMI handshake, AirPlay...).
+    private func enforceStereoAudioOutput() {
         guard playerViewController.player != nil else { return }
-        AudioSessionConfigurator.updatePreferredChannels(preferredAudioChannels)
+        AudioSessionConfigurator.enforceStereoOutput()
     }
 
-    /// Reads the source audio channel count and updates the output preference
-    /// if it differs from the stereo default. Runs concurrently with startup
-    /// so playback doesn't wait on an extra asset load; stereo content is
-    /// already configured correctly by the time this resolves.
+    /// Records the source track's channel count for the Settings diagnostic
+    /// line. Patreon content is stereo, so this never widens the output.
     private func startAudioChannelProbe(for asset: AVAsset) {
         channelProbeTask?.cancel()
-        channelProbeTask = Task { [weak self] in
+        channelProbeTask = Task {
             let channels = await AudioSessionConfigurator.channelCount(for: asset)
-            guard !Task.isCancelled, let self else { return }
-            guard channels != self.preferredAudioChannels else { return }
-            self.preferredAudioChannels = channels
-            guard self.playerViewController.player != nil else { return }
-            AudioSessionConfigurator.updatePreferredChannels(channels)
+            guard !Task.isCancelled else { return }
+            AudioSessionConfigurator.updateSourceChannels(channels)
         }
     }
 
@@ -554,6 +558,11 @@ final class PlayerHostViewController: UIViewController, AVPlayerViewControllerDe
         startAudioChannelProbe(for: asset)
 
         let item = AVPlayerItem(asset: asset)
+        // Keep stereo audio as stereo: prevent AVPlayer from rendering a
+        // synthetic multichannel layout that makes HDMI/Dolby MAT receivers
+        // report "Multi In" (5.1/7.1 with silent surround channels).
+        item.allowedAudioSpatializationFormats = []
+        AudioSessionConfigurator.updateSpatialization(enabled: false)
         item.externalMetadata = makeExternalMetadata(title: title, post: post, campaign: campaign)
         attachArtworkIfAvailable(to: item, post: post)
         attachChapterMarkers(to: item, post: post, duration: duration)
@@ -570,6 +579,9 @@ final class PlayerHostViewController: UIViewController, AVPlayerViewControllerDe
             onSelectEpisode: onSelectEpisode
         )
 
+        coordinator.onTransportActive = { [weak self] in
+            self?.enforceStereoAudioOutput()
+        }
         coordinator.attach(player: player, item: item)
 
         if let resume = resumeSeconds, resume > 5 {
