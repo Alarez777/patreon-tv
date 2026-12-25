@@ -40,6 +40,9 @@ final class AudioPlayerModel {
     private var endObserver: NSObjectProtocol?
     private var commandTargets: [(MPRemoteCommand, Any)] = []
     private var artwork: MPMediaItemArtwork?
+    private var preferredAudioChannels = AudioSessionConfigurator.defaultChannels
+    private var channelProbeTask: Task<Void, Never>?
+    private var routeChangeObserver: NSObjectProtocol?
 
     private let log = Logger(subsystem: "com.patreontv.PatreonTV", category: "AudioPlayer")
 
@@ -55,18 +58,30 @@ final class AudioPlayerModel {
     func start(url: URL, resumeAt: Double?) {
         guard player == nil else { return }
 
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            log.error("Audio session activation failed: \(String(describing: error))")
+        AudioSessionConfigurator.activate(
+            mode: .default,
+            preferredChannels: preferredAudioChannels
+        )
+
+        if routeChangeObserver == nil {
+            routeChangeObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.routeChangeNotification,
+                object: AVAudioSession.sharedInstance(),
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.reapplyPreferredAudioChannels()
+                }
+            }
         }
 
         // Same rule as video: the URL is self-signed, no cookies attached.
-        let item = AVPlayerItem(asset: AVURLAsset(url: url))
+        let asset = AVURLAsset(url: url)
+        let item = AVPlayerItem(asset: asset)
         let player = AVPlayer(playerItem: item)
         self.player = player
 
+        startAudioChannelProbe(for: asset)
         observe(player: player, item: item)
         configureRemoteCommands()
         loadArtwork()
@@ -94,6 +109,12 @@ final class AudioPlayerModel {
         if let obs = timeObserver {
             player?.removeTimeObserver(obs)
             timeObserver = nil
+        }
+        channelProbeTask?.cancel()
+        channelProbeTask = nil
+        if let routeChangeObserver {
+            NotificationCenter.default.removeObserver(routeChangeObserver)
+            self.routeChangeObserver = nil
         }
         for (command, target) in commandTargets {
             command.removeTarget(target)
@@ -144,6 +165,25 @@ final class AudioPlayerModel {
             player?.rate = rate
         }
         updateNowPlaying()
+    }
+
+    // MARK: - Audio route
+
+    private func startAudioChannelProbe(for asset: AVAsset) {
+        channelProbeTask?.cancel()
+        channelProbeTask = Task { [weak self] in
+            let channels = await AudioSessionConfigurator.channelCount(for: asset)
+            guard !Task.isCancelled, let self else { return }
+            guard channels != self.preferredAudioChannels else { return }
+            self.preferredAudioChannels = channels
+            guard self.player != nil else { return }
+            AudioSessionConfigurator.updatePreferredChannels(channels)
+        }
+    }
+
+    private func reapplyPreferredAudioChannels() {
+        guard player != nil else { return }
+        AudioSessionConfigurator.updatePreferredChannels(preferredAudioChannels)
     }
 
     // MARK: - Observation

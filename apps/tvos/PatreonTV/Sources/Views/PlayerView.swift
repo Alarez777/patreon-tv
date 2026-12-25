@@ -289,6 +289,11 @@ final class PlayerHostViewController: UIViewController, AVPlayerViewControllerDe
     private(set) var isPictureInPictureActive = false
     /// Strong reference: `AVAssetResourceLoader` holds its delegate weakly.
     private var assetResourceLoader: PatreonAssetResourceLoader?
+    /// Output channel count to request from the system (2.0 unless the source
+    /// turns out to be multichannel).
+    private var preferredAudioChannels = AudioSessionConfigurator.defaultChannels
+    private var channelProbeTask: Task<Void, Never>?
+    private var routeChangeObserver: NSObjectProtocol?
     private let log = Logger(subsystem: "com.patreontv.PatreonTV", category: "Player")
 
     override func viewDidLoad() {
@@ -303,6 +308,16 @@ final class PlayerHostViewController: UIViewController, AVPlayerViewControllerDe
             name: UIApplication.didEnterBackgroundNotification,
             object: nil
         )
+
+        routeChangeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reapplyPreferredAudioChannels()
+            }
+        }
 
         addChild(playerViewController)
         playerViewController.view.translatesAutoresizingMaskIntoConstraints = false
@@ -354,6 +369,12 @@ final class PlayerHostViewController: UIViewController, AVPlayerViewControllerDe
     func teardown() {
         assetResourceLoader?.invalidate()
         assetResourceLoader = nil
+        channelProbeTask?.cancel()
+        channelProbeTask = nil
+        if let routeChangeObserver {
+            NotificationCenter.default.removeObserver(routeChangeObserver)
+            self.routeChangeObserver = nil
+        }
         NotificationCenter.default.removeObserver(self)
         // While PiP is running the system owns playback; leave the session
         // active or the floating video loses its audio.
@@ -367,16 +388,36 @@ final class PlayerHostViewController: UIViewController, AVPlayerViewControllerDe
     /// PiP needs an active playback audio session. Without one AVKit does not
     /// offer the Picture in Picture control at all.
     private func activateAudioSession() {
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .moviePlayback)
-            try session.setActive(true)
-        } catch {
-            log.error("Audio session activation failed: \(String(describing: error))")
-        }
+        AudioSessionConfigurator.activate(
+            mode: .moviePlayback,
+            preferredChannels: preferredAudioChannels
+        )
 
         if !AVPictureInPictureController.isPictureInPictureSupported() {
             log.info("Picture in Picture is not supported on this device")
+        }
+    }
+
+    /// Re-applies our stereo/multichannel preference after the route changes
+    /// (receiver input switch, HDMI handshake, AirPlay, etc).
+    private func reapplyPreferredAudioChannels() {
+        guard playerViewController.player != nil else { return }
+        AudioSessionConfigurator.updatePreferredChannels(preferredAudioChannels)
+    }
+
+    /// Reads the source audio channel count and updates the output preference
+    /// if it differs from the stereo default. Runs concurrently with startup
+    /// so playback doesn't wait on an extra asset load; stereo content is
+    /// already configured correctly by the time this resolves.
+    private func startAudioChannelProbe(for asset: AVAsset) {
+        channelProbeTask?.cancel()
+        channelProbeTask = Task { [weak self] in
+            let channels = await AudioSessionConfigurator.channelCount(for: asset)
+            guard !Task.isCancelled, let self else { return }
+            guard channels != self.preferredAudioChannels else { return }
+            self.preferredAudioChannels = channels
+            guard self.playerViewController.player != nil else { return }
+            AudioSessionConfigurator.updatePreferredChannels(channels)
         }
     }
 
@@ -509,6 +550,8 @@ final class PlayerHostViewController: UIViewController, AVPlayerViewControllerDe
                 queue: DispatchQueue(label: "com.patreontv.PatreonAssetResourceLoader")
             )
         }
+
+        startAudioChannelProbe(for: asset)
 
         let item = AVPlayerItem(asset: asset)
         item.externalMetadata = makeExternalMetadata(title: title, post: post, campaign: campaign)
